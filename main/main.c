@@ -17,23 +17,23 @@
 static const char *TAG = "RETO_UI";
 
 /* --- Botones + LEDs --- */
-#define BTN_DER            GPIO_NUM_18
-#define BTN_IZQ            GPIO_NUM_19
-#define LED_VERDE          GPIO_NUM_4
-#define LED_ROJO           GPIO_NUM_5
-#define BTN_DEBOUNCE_US    50000
+#define BTN_DER GPIO_NUM_18
+#define BTN_IZQ GPIO_NUM_19
+#define LED_VERDE GPIO_NUM_4
+#define LED_ROJO GPIO_NUM_5
+#define BTN_DEBOUNCE_US 50000
 
 typedef enum { DERECHA = 0, IZQUIERDA } dir_t;
 
 /* --- ADC Potenciómetro --- */
-#define POT_ADC_UNIT       ADC_UNIT_1
-#define POT_ADC_CHANNEL    ADC_CHANNEL_6   // GPIO34 típico
-#define POT_ADC_ATTEN      ADC_ATTEN_DB_12
-#define POT_ADC_BITWIDTH   ADC_BITWIDTH_DEFAULT
-#define POT_RAW_MIN        200
-#define POT_RAW_MAX        3900
-#define ADC_TASK_MS        20
-#define ADC_IIR_SHIFT      3
+#define POT_ADC_UNIT ADC_UNIT_1
+#define POT_ADC_CHANNEL ADC_CHANNEL_6   // GPIO34 típico
+#define POT_ADC_ATTEN ADC_ATTEN_DB_12
+#define POT_ADC_BITWIDTH ADC_BITWIDTH_DEFAULT
+#define POT_RAW_MIN 200
+#define POT_RAW_MAX 3900
+#define ADC_TASK_MS 20
+#define ADC_IIR_SHIFT 3
 
 /* --- Displays 7seg --- */
 static const gpio_num_t SEG_PINS[7] = {13, 12, 14, 27, 26, 25, 33};
@@ -52,41 +52,41 @@ static const int DIGITS[11][7] = {
     {1, 1, 1, 1, 1, 1, 0}  // 10 - 0
 };
 
-#define DIG0               GPIO_NUM_22
-#define DIG1               GPIO_NUM_23
-#define DIG2               GPIO_NUM_32
+#define DIG0 GPIO_NUM_22
+#define DIG1 GPIO_NUM_23
+#define DIG2 GPIO_NUM_32
 static const gpio_num_t DIG_PINS[3] = { DIG0, DIG1, DIG2 };
 
-#define DIG_ON             1
-#define DIG_OFF            0
-#define MUX_PERIOD_US      500
+#define DIG_ON 1
+#define DIG_OFF 0
+#define MUX_PERIOD_US 500
 
 /* --- PINS PUENTE --- */
-#define PIN_HS_L_PWM       GPIO_NUM_21
-#define PIN_HS_R_PWM       GPIO_NUM_17
-#define PIN_LS_L           GPIO_NUM_16
-#define PIN_LS_R           GPIO_NUM_15
+#define PIN_HS_L_PWM GPIO_NUM_21
+#define PIN_HS_R_PWM GPIO_NUM_17
+#define PIN_LS_L GPIO_NUM_16
+#define PIN_LS_R GPIO_NUM_15
 
 /* --- LÓGICAS --- */
-#define HS_PWM_ACTIVE_HIGH   1
-#define LS_ACTIVE_HIGH       1
+#define HS_PWM_ACTIVE_HIGH 1
+#define LS_ACTIVE_HIGH 1
 
-#define HS_LS_DEADTIME_US    2
+#define HS_LS_DEADTIME_US 100
 
 /* --- LEDC PWM --- */
-#define PWM_FREQ_HZ        1000
-#define PWM_RES            LEDC_TIMER_10_BIT
-#define PWM_TIMER          LEDC_TIMER_0
-#define PWM_MODE           LEDC_LOW_SPEED_MODE
-#define PWM_CH_HS_L        LEDC_CHANNEL_0
-#define PWM_CH_HS_R        LEDC_CHANNEL_1
+#define PWM_FREQ_HZ 1000
+#define PWM_RES LEDC_TIMER_10_BIT
+#define PWM_TIMER LEDC_TIMER_0
+#define PWM_MODE LEDC_LOW_SPEED_MODE
+#define PWM_CH_HS_L LEDC_CHANNEL_0
+#define PWM_CH_HS_R LEDC_CHANNEL_1
 
 /* --- Rampas / deadtime de dirección --- */
-#define RAMP_STEP_PCT      1
-#define RAMP_PERIOD_MS     10
-#define DEADTIME_MS        80   /* deadtime al cambiar de dirección */
+#define RAMP_STEP_PCT 1
+#define RAMP_PERIOD_MS 10
+#define DEADTIME_MS 80   /* deadtime al cambiar de dirección */
 
-/*  dead time */
+/* VOLATILES */
 static volatile dir_t dir_actual = DERECHA;
 static volatile int64_t last_btn_der_us = 0;
 static volatile int64_t last_btn_izq_us = 0;
@@ -127,15 +127,13 @@ static inline void set_dir_leds(dir_t d) {
 
 /* ISR - BOTONES */
 void IRAM_ATTR isr_btn_der(void *arg) {
-    (void)arg;
     int64_t now = esp_timer_get_time();
     if (now - last_btn_der_us < BTN_DEBOUNCE_US) return;
     last_btn_der_us = now;
     set_dir_leds(DERECHA);
 }
 
-void IRAM_ATTR isr_btn_izq(void *arg {
-    (void)arg;
+void IRAM_ATTR isr_btn_izq(void *arg) {
     int64_t now = esp_timer_get_time();
     if (now - last_btn_izq_us < BTN_DEBOUNCE_US) return;
     last_btn_izq_us = now;
@@ -309,37 +307,35 @@ static void bridge_all_off(void) {
 }
 
 static void bridge_apply(dir_t dir, uint8_t pct) {
-    uint32_t duty = pct_to_duty_hs(pct);
+    uint32_t duty_raw = pct_to_duty_hs(pct);
+    bool enable_ls = (duty_raw > 0);
 
-    if (dir == IZQUIERDA) {
+    if (dir == DERECHA) {
        
         gpio_set_level(PIN_LS_L, ls_off_level());
         pwm_set_hs(PWM_CH_HS_R, pct_to_duty_hs(0));
 
         esp_rom_delay_us(HS_LS_DEADTIME_US);
 
-        pwm_set_hs(PWM_CH_HS_L, duty);
+        pwm_set_hs(PWM_CH_HS_L, duty_raw);
 
-        gpio_set_level(PIN_LS_R, ls_on_level());
+        gpio_set_level(PIN_LS_R, enable_ls ? ls_on_level() : ls_off_level());
 
-    } else { 
+    } else { // IZQUIERDA
 
         gpio_set_level(PIN_LS_R, ls_off_level());
         pwm_set_hs(PWM_CH_HS_L, pct_to_duty_hs(0));
 
         esp_rom_delay_us(HS_LS_DEADTIME_US);
 
-        pwm_set_hs(PWM_CH_HS_R, duty);
+        pwm_set_hs(PWM_CH_HS_R, duty_raw);
 
-        gpio_set_level(PIN_LS_L, ls_on_level());
+        gpio_set_level(PIN_LS_L, enable_ls ?  ls_on_level() : ls_off_level());
     }
 }
 
 /* TAREA MOTOR (rampa + deadtime de direccion) */
-static void motor_task(void *arg)
-{
-    (void)arg;
-
+static void motor_task(void *arg) {
     dir_t last_dir = dir_actual;
     pwm_current_pct = 0;
 
